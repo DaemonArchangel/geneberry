@@ -1,13 +1,14 @@
 """Scalar affine-gap pairwise alignment with rolling score rows.
 
 Three explicit states represent symbol pairs, insertions and deletions.
-Traceback uses three compact predecessor bytes per matrix cell rather than
+Traceback uses one packed predecessor byte per matrix cell rather than
 storing the full integer score matrices.
 """
 
 from ..alignment import (
     Alignment, AlignmentMode, AlignmentOptions, AlignmentResult, Edit, EditKind,
 )
+from ..batch import SequenceView
 from ..record import Span
 from ..sequence import Alphabet, Sequence
 
@@ -31,8 +32,8 @@ def _penalize(value: Score, cost: int) -> Score:
 
 
 def align(
-    query: Sequence,
-    target: Sequence,
+    query: Sequence | SequenceView,
+    target: Sequence | SequenceView,
     options: AlignmentOptions,
     traceback_cell_limit: int | None,
 ) -> AlignmentResult:
@@ -44,16 +45,27 @@ def align(
         raise ValueError("alignment requires compatible sequence alphabets")
 
     q, t = query.data, target.data
+    # Keep the original traversal for deterministic traceback ties.
+    swapped = not options.traceback and len(t) > len(q)
+    if swapped:
+        q, t = t, q
+    matrix = options.matrix
+    if matrix is not None:
+        index = {symbol: i for i, symbol in enumerate(matrix.symbols)}
+        if any(symbol not in index for data in (q, t) for symbol in data):
+            raise ValueError("sequence symbol absent from substitution matrix")
+        rows = tuple(zip(*matrix.rows)) if swapped else matrix.rows
     n, m = len(q), len(t)
     columns = m + 1
     cells = (n + 1) * columns
     local = options.mode is AlignmentMode.LOCAL
     op, ext = options.gap_open, options.gap_extend
-    trace: list[bytearray] | None = None
+    trace: bytearray | None = None
     if options.traceback:
         if traceback_cell_limit is not None and cells > traceback_cell_limit:
             raise ValueError("reference traceback cell limit exceeded; use score-only or smaller inputs")
-        trace = [bytearray([_STOP]) * cells for _ in range(3)]
+        # Two bits each for pair, insertion and deletion. 11 means stop.
+        trace = bytearray([0x3F]) * cells
 
     # Row zero. Global alignment charges for leading gaps; local alignment
     # can start at any symbol boundary for free.
@@ -65,7 +77,7 @@ def align(
         for j in range(1, columns):
             prev_d[j] = -op - (j - 1) * ext
             if trace is not None:
-                trace[_DELETE][j] = _MATCH if j == 1 else _DELETE
+                trace[j] = 0x0F | ((_MATCH if j == 1 else _DELETE) << 4)
 
     best_score = 0
     best_i, best_j, best_state = 0, 0, _MATCH
@@ -80,11 +92,15 @@ def align(
         else:
             cur_i[0] = -op - (i - 1) * ext
             if trace is not None:
-                trace[_INSERT][base] = _MATCH if i == 1 else _INSERT
+                trace[base] = 0x33 | ((_MATCH if i == 1 else _INSERT) << 2)
 
+        row = rows[index[q[i - 1]]] if matrix is not None else None
         for j in range(1, columns):
             diagonal, pm = _best(prev_m[j - 1], prev_i[j - 1], prev_d[j - 1])
-            substitution = options.match if q[i - 1] == t[j - 1] else options.mismatch
+            if row is None:
+                substitution = options.match if q[i - 1] == t[j - 1] else options.mismatch
+            else:
+                substitution = row[index[t[j - 1]]]
             match = None if diagonal is None else diagonal + substitution
 
             insertion, pi = _best(
@@ -109,9 +125,7 @@ def align(
             cur_m[j], cur_i[j], cur_d[j] = match, insertion, deletion
             if trace is not None:
                 offset = base + j
-                trace[_MATCH][offset] = pm
-                trace[_INSERT][offset] = pi
-                trace[_DELETE][offset] = pd
+                trace[offset] = pm | (pi << 2) | (pd << 4)
 
             if local:
                 score, state = _best(match, insertion, deletion)
@@ -133,7 +147,7 @@ def align(
     i, j, state = best_i, best_j, best_state
     runs: list[tuple[EditKind, int]] = []
     while state != _STOP:
-        predecessor = trace[state][i * columns + j]
+        predecessor = (trace[i * columns + j] >> (2 * state)) & 3
         if predecessor == _STOP:
             break
         if state == _MATCH:

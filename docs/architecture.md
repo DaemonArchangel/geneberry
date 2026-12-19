@@ -1,6 +1,8 @@
-# GeneBerry — M1 architecture and handoff
+# GeneBerry — M2 architecture and handoff
 
 ## Status
+
+[M2 engineering notes](m2.md) cover batching, dispatch, memory and matrix scoring.
 
 M0 established the data model and protocols. M1 implements streaming
 format readers and the initial scalar `ReferenceBackend`. No tests, CI,
@@ -26,7 +28,7 @@ reference/optional adapter, not a required runtime package.
   requests, results and execution. Backends receive sequences, not files.
 - **Reference execution:** `backends/reference.py` implements the contract
   by delegating to the scalar nucleotide and pairwise alignment modules.
-  Dispatch, native bindings and accelerated devices do not exist yet.
+  Selection uses explicit caller priority. Native bindings and acceleration remain future work.
 
 ## File semantics
 
@@ -73,7 +75,7 @@ sequences, including reverse-strand ORFs.
 ### Translation and ORFs
 
 - Require an explicitly DNA/RNA-labelled sequence. RNA U is normalized to T
-  for table lookup. M1 implements only NCBI table 1; other tables raise
+  for table lookup. M2 supports NCBI tables 1, 2 and 11; other tables raise
   NotImplementedError rather than substituting another genetic code.
 - Frame offset is 0, 1 or 2. Ambiguous codons translate to the unanimous
   amino acid if all their concrete interpretations agree, otherwise X.
@@ -82,8 +84,7 @@ sequences, including reverse-strand ORFs.
 - An incomplete trailing codon is an error by default; allow_partial=True
   explicitly drops its incomplete bases.
 - ORF discovery enumerates every exact ATG start to the next definite
-  in-frame stop. alternative_starts=True additionally allows exact CTG/TTG
-  starts. Ambiguous starts are not treated as definite starts.
+  in-frame stop. alternative_starts=True enables table-specific exact starts. Ambiguous starts are not treated as definite starts.
 - Results are grouped by requested strand, then oriented frame, then
   oriented start coordinate. Reverse-strand spans map to forward input
   coordinates. The terminal stop, if present, is included in the span and
@@ -100,7 +101,7 @@ https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi
 
 ### Pairwise alignment
 
-- Integer equality/mismatch scores and affine gaps. A gap of length k costs
+- Integer matrix or equality/mismatch scores and affine gaps. A gap of length k costs
   gap_open + (k - 1) * gap_extend, subtracted from the alignment score.
   Adjacent opposite-direction gaps are allowed and charged as separate runs.
 - Global alignment consumes both full sequences, including leading/trailing
@@ -114,13 +115,13 @@ https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi
   equal scores retain the first in row-major scan order. Later backends
   must either reproduce this or clearly document their tie policy.
 - For query length n and target length m, the current DP uses O(n*m) time and
-  O(m) score-row memory. Traceback adds exactly three predecessor bytes per
+  O(min(n,m)) score-only row memory. Traceback uses O(m) rows plus one byte per
   matrix cell, plus output path and Python object overhead; score-only mode
   omits the predecessor matrix. The reference backend defaults to a
   configurable 10,000,000-cell traceback limit to avoid accidental large
   allocations. This is a development guard, not a validated safe limit.
 - Python integers avoid fixed-width overflow in this implementation.
-  Substitution matrices, semiglobal alignment, banding, batching, native
+  Semiglobal alignment, banding, batching, native
   SIMD and GPU kernels remain deferred. No whole-genome scale claims.
 
 ## Architecture direction
@@ -131,8 +132,7 @@ workloads justify each abstraction.
 
 1. Keep parsers, record metadata, sequence storage and numeric kernels
    separate.
-2. Add a compact batch buffer with offsets/lengths when native and device
-   kernels need it, rather than repeatedly converting Python objects.
+2. Reuse M2 batch buffers at the native boundary.
 3. Standardize semantics and eventually compare native/device results to
    the scalar reference and independent implementations.
 4. Add a portable native scalar backend before architecture-specific
@@ -144,10 +144,7 @@ workloads justify each abstraction.
 
 ## Subsequent milestones
 
-- M2: expand and refine format/compute semantics, add an explicit batch
-  representation and backend selection as justified by use cases. Add
-  additional translation tables and scoring models only with a defined
-  source and semantics.
+- M3 candidate: expose work estimates and investigate reusable scratch buffers.
 - When authorized: formal correctness tests with synthetic/benign inputs and
   Biopython/other independent software as reference, followed by profiling.
 - Native C/C++ scalar code and hardware specialization after contracts are

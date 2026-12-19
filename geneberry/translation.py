@@ -15,8 +15,8 @@ class Strand(IntEnum):
 class TranslationOptions:
     """Translate a DNA/RNA sequence from a zero-based frame offset.
 
-    table is the NCBI genetic code table identifier. The M1 reference
-    backend supports table 1. Definite ambiguous codons translate normally;
+    table is the NCBI genetic code table identifier. The reference
+    backend supports tables 1, 2 and 11. Definite ambiguous codons translate normally;
     mixed interpretations use X, and stops use *. By default, an incomplete
     trailing codon is an error.
     """

@@ -1,7 +1,9 @@
 """Portable reference CPU implementation using Python's standard library."""
 
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, Iterator
+
+from ..batch import SequenceBatch
 
 from ..alignment import AlignmentOptions, AlignmentResult
 from ..backend import Device
@@ -40,3 +42,13 @@ class ReferenceBackend:
         self, query: Sequence, target: Sequence, options: AlignmentOptions = AlignmentOptions()
     ) -> AlignmentResult:
         return _pairwise.align(query, target, options, self.traceback_cell_limit)
+
+    def align_batch(
+        self, queries: SequenceBatch, targets: SequenceBatch,
+        options: AlignmentOptions = AlignmentOptions(traceback=False),
+    ) -> Iterator[AlignmentResult]:
+        """Align paired entries in order, releasing DP storage between pairs."""
+        if len(queries) != len(targets):
+            raise ValueError("paired batches must have equal record counts")
+        for query, target in zip(queries, targets):
+            yield _pairwise.align(query, target, options, self.traceback_cell_limit)

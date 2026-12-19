@@ -1,7 +1,9 @@
 """Execution contract shared by reference and accelerated implementations."""
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Iterator, Protocol, runtime_checkable
+
+from .batch import SequenceBatch
 
 from .alignment import AlignmentOptions, AlignmentResult
 from .sequence import Sequence
@@ -27,8 +29,11 @@ class ComputeBackend(Protocol):
     The reference CPU backend defines the initial scalar behavior.
     """
 
-    name: str
-    device: Device
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def device(self) -> Device: ...
 
     def translate(self, sequence: Sequence, options: TranslationOptions) -> Sequence:
         """Return a protein sequence for a DNA or RNA input."""
@@ -43,3 +48,39 @@ class ComputeBackend(Protocol):
     ) -> AlignmentResult:
         """Compute a pairwise alignment score and optional traceback."""
         ...
+
+
+@runtime_checkable
+class BatchBackend(Protocol):
+    def align_batch(
+        self, queries: SequenceBatch, targets: SequenceBatch, options: AlignmentOptions
+    ) -> Iterator[AlignmentResult]: ...
+
+
+def select_backend(name: str = "auto", *, available: tuple[ComputeBackend, ...] = ()) -> ComputeBackend:
+    """Use caller priority for auto selection. Never silently replace an explicit request."""
+    from .backends.reference import ReferenceBackend
+
+    for backend in available:
+        if name == "auto" or backend.name == name:
+            return backend
+    if name in ("auto", "reference"):
+        return ReferenceBackend()
+    raise LookupError(f"backend unavailable: {name}")
+
+
+def align_batch(
+    queries: SequenceBatch, targets: SequenceBatch,
+    options: AlignmentOptions = AlignmentOptions(traceback=False),
+    *, backend: ComputeBackend | None = None,
+) -> Iterator[AlignmentResult]:
+    """Use a batch kernel where available, otherwise adapt the scalar API."""
+    if len(queries) != len(targets):
+        raise ValueError("paired batches must have equal record counts")
+    engine = select_backend() if backend is None else backend
+    if isinstance(engine, BatchBackend):
+        yield from engine.align_batch(queries, targets, options)
+        return
+    for q, t in zip(queries, targets):
+        yield engine.align(Sequence(bytes(q.data), q.alphabet),
+                           Sequence(bytes(t.data), t.alphabet), options)

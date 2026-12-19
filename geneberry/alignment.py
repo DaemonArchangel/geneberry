@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
+from .matrix import SubstitutionMatrix
 from .record import Span
 
 
@@ -16,8 +17,7 @@ class AlignmentOptions:
     """Integer substitution scores and nonnegative affine gap penalties.
 
     A gap of length k costs gap_open + (k - 1) * gap_extend.
-    The M1 scalar backend uses literal equality and permits adjacent opposing
-    gaps; substitution matrices are deferred to a later milestone.
+    A matrix overrides match and mismatch. Adjacent opposing gaps are allowed.
     """
 
     mode: AlignmentMode = AlignmentMode.GLOBAL
@@ -26,6 +26,7 @@ class AlignmentOptions:
     gap_open: int = 3
     gap_extend: int = 1
     traceback: bool = True
+    matrix: SubstitutionMatrix | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.mode, AlignmentMode):

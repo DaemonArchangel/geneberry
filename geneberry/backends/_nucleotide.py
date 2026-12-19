@@ -1,4 +1,4 @@
-"""Reference table-1 nucleotide operations; no platform-specific kernels."""
+"""Reference table-aware nucleotide operations; no platform-specific kernels."""
 
 from functools import lru_cache
 from itertools import product
@@ -13,6 +13,16 @@ from ..translation import ORF, ORFOptions, Strand, TranslationOptions
 _BASES = b"TCAG"
 _AMINO_ACIDS = b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG"
 _CODE = {bytes(codon): aa for codon, aa in zip(product(_BASES, repeat=3), _AMINO_ACIDS)}
+_CODES = {
+    1: _CODE,
+    2: {**_CODE, b"ATA": ord("M"), b"TGA": ord("W"), b"AGA": ord("*"), b"AGG": ord("*")},
+    11: _CODE,
+}
+_STARTS = {
+    1: {b"ATG", b"CTG", b"TTG"},
+    2: {b"ATT", b"ATC", b"ATA", b"ATG", b"GTG"},
+    11: {b"TTG", b"CTG", b"ATT", b"ATC", b"ATA", b"ATG", b"GTG"},
+}
 _EXPANSIONS = {
     ord(symbol): bases
     for symbol, bases in {
@@ -28,8 +38,8 @@ _UNKNOWN_AA = ord("X")
 
 
 def _require_table(table: int) -> None:
-    if table != 1:
-        raise NotImplementedError(f"reference backend supports genetic code table 1, not {table}")
+    if table not in _CODES:
+        raise NotImplementedError(f"reference backend does not support genetic code table {table}")
 
 
 def _dna(sequence: Sequence) -> bytes:
@@ -39,12 +49,13 @@ def _dna(sequence: Sequence) -> bytes:
 
 
 @lru_cache(maxsize=4096)
-def _amino_acid(codon: bytes) -> int:
-    amino = _CODE.get(codon)
+def _amino_acid(codon: bytes, table: int) -> int:
+    code = _CODES[table]
+    amino = code.get(codon)
     if amino is not None:
         return amino
     candidates = {
-        _CODE[bytes(concrete)]
+        code[bytes(concrete)]
         for concrete in product(*(_EXPANSIONS[base] for base in codon))
     }
     return next(iter(candidates)) if len(candidates) == 1 else _UNKNOWN_AA
@@ -56,7 +67,7 @@ def translate(sequence: Sequence, options: TranslationOptions) -> Sequence:
     if len(data) % 3 and not options.allow_partial:
         raise ValueError("incomplete trailing codon; set allow_partial to discard it")
     result = bytearray(
-        _amino_acid(data[i:i + 3]) for i in range(0, len(data) - 2, 3)
+        _amino_acid(data[i:i + 3], options.table) for i in range(0, len(data) - 2, 3)
     )
     return Sequence(bytes(result), Alphabet.PROTEIN)
 
@@ -70,7 +81,7 @@ def find_orfs(sequence: Sequence, options: ORFOptions) -> tuple[ORF, ...]:
     _require_table(options.table)
     original = _dna(sequence)
     n = len(original)
-    starts = {b"ATG", b"CTG", b"TTG"} if options.alternative_starts else {b"ATG"}
+    starts = _STARTS[options.table] if options.alternative_starts else {b"ATG"}
     results: list[ORF] = []
 
     def emit(
@@ -92,7 +103,7 @@ def find_orfs(sequence: Sequence, options: ORFOptions) -> tuple[ORF, ...]:
             at_left_edge = True
             for offset in range(frame, end, 3):
                 codon = data[offset:offset + 3]
-                if _amino_acid(codon) == _STOP:
+                if _amino_acid(codon, options.table) == _STOP:
                     stop_end = offset + 3
                     if pending:
                         for begin in pending:
