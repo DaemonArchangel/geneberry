@@ -24,7 +24,7 @@ class ComputeBackend(Protocol):
     """A synchronous semantic interface; execution strategy is backend-owned.
 
     Parsing and serialization are intentionally outside this interface.
-    No backend is provided by the foundation milestone.
+    The reference CPU backend defines the initial scalar behavior.
     """
 
     name: str

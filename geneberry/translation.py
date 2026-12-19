@@ -15,13 +15,15 @@ class Strand(IntEnum):
 class TranslationOptions:
     """Translate a DNA/RNA sequence from a zero-based frame offset.
 
-    table is the NCBI genetic code table identifier. Handling of ambiguity,
-    partial codons and stop symbols will be specified with the reference
-    implementation, before native backends are added.
+    table is the NCBI genetic code table identifier. The M1 reference
+    backend supports table 1. Definite ambiguous codons translate normally;
+    mixed interpretations use X, and stops use *. By default, an incomplete
+    trailing codon is an error.
     """
 
     table: int = 1
     frame: int = 0
+    allow_partial: bool = False
 
     def __post_init__(self) -> None:
         if self.table < 1:
@@ -36,6 +38,7 @@ class ORFOptions:
     strands: tuple[Strand, ...] = (Strand.FORWARD, Strand.REVERSE)
     min_length_nt: int = 0
     include_partial: bool = False
+    alternative_starts: bool = False
 
     def __post_init__(self) -> None:
         if self.table < 1 or self.min_length_nt < 0:

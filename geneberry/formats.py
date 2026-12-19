@@ -11,6 +11,15 @@ class RecordFormat(str, Enum):
     GENBANK = "genbank"
 
 
+class ParseError(ValueError):
+    """Malformed or unsupported input, with a one-based source line."""
+
+    def __init__(self, format: RecordFormat, line: int, message: str) -> None:
+        self.format = format
+        self.line = line
+        super().__init__(f"{format.value}:{line}: {message}")
+
+
 class RecordReader(Protocol):
     format: RecordFormat
 
