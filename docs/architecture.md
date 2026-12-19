@@ -151,5 +151,5 @@ workloads justify each abstraction.
   stable and correctness is established.
 
 No commercial application, GUI, CI pipeline, external service or mandatory
-GPU is part of the current work. The MIT-licensed engine is not yet validated
+GPU is part of the current work. The Apache-2.0-licensed engine is not yet validated
 scientific software.

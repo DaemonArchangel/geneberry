@@ -4,7 +4,7 @@ there are blackberries and raspberries, this one has amino acids inside it.
 
 Minimal, hardware-agnostic computational bioinformatics.
 
-GeneBerry is an early-stage, MIT-licensed project inspired by the simplicity of
+GeneBerry is an early-stage project inspired by the simplicity of
 tinygrad. The goal is to separate biological data and algorithms from the
 hardware that executes them.
 
@@ -71,4 +71,8 @@ backends.
 See [architecture and handoff](docs/architecture.md) for the exact M1 scope,
 behavioral conventions, restrictions and next engineering steps.
 
-MIT license.
+## License
+
+GeneBerry is licensed under the [Apache License, Version 2.0](LICENSE).
+
+The [MIT license at f2a081a](https://github.com/DaemonArchangel/geneberry/blob/f2a081a73346b9c4c267be38a4fddd0f81f38386/LICENSE) remains available for that revision.
